@@ -179,7 +179,7 @@ function newHeld(){
 const view=$('c');
 let aim=null;
 const M=()=>Math.min(window.innerWidth,window.innerHeight);
-const SWIPE_MIN=.5, SWIPE_MAX=6.5;   /* screen-heights per second; a flick a little under a hard one lands on the pencils */
+const SWIPE_MIN=.5, SWIPE_MAX=6.3;   /* screen-heights per second; a flick a little under a hard one lands on the pencils */
 function swipe(now){
   const out={vx:0,vy:0,power:0,yaw:0};
   if(!aim) return out;
