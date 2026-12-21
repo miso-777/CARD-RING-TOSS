@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>카드링 던지기</title>
+<meta name="claude:search" content="책상 위 연필꽂이에 꽂힌 연필 다섯 자루에 카드링을 던져 거는 고리던지기 미니게임입니다. 링을 뒤로 당겼다 놓아 던지고, 연필마다 점수가 달라서 열 개의 링으로 최고 점수를 노립니다. 모눈 노트와 나무 책상 분위기의 문구류 테마이며, 링 던지기, 고리 걸기, 새총식 조준 게임이라고도 부릅니다.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  /* layout: dark desk-lamp page, HUD row, one notebook-paper stage, end card centered over the stage */
+  --night:#17222c; --night-2:#223140; --paper:#e8f1ee; --grid:#c9ddd7; --ink:#18242f; --ink-soft:#4b5c68; --hi:#ffd23f; --text:#eef4f2; --muted:#9db0ba;
+  --font-display:'Jua','Apple SD Gothic Neo','Malgun Gothic',sans-serif;
+  --font-body:'Noto Sans KR','Apple SD Gothic Neo','Malgun Gothic',sans-serif;
+  color-scheme:light;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--night);color:var(--text);font-family:var(--font-body)}
+[hidden]{display:none!important}
+.wrap{max-width:820px;margin:0 auto;padding:20px 16px 28px;display:flex;flex-direction:column;gap:14px}
+h1{margin:0;font:400 34px/1.1 var(--font-display);letter-spacing:.01em;text-wrap:balance}
+.sub{margin:4px 0 0;color:var(--muted);font-size:14px;line-height:1.5}
+.hud{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.stat{display:flex;flex-direction:column;gap:2px}
+.lab{font-size:12px;color:var(--muted);letter-spacing:.04em}
+.num{font:400 44px/1 var(--font-display);color:var(--hi);font-variant-numeric:tabular-nums}
+.num.sm{font-size:26px;color:var(--text)}
+.dots{display:flex;gap:5px;align-items:center;height:26px}
+.dot{width:20px;height:10px;border:3px solid #dfe7ee;border-radius:50%;outline:1px solid #4f5e6b;transition:opacity .2s}
+.dot.used{opacity:.18}
+.stage{position:relative;border-radius:14px;overflow:hidden;box-shadow:0 10px 30px rgba(0,0,0,.45);background:var(--paper)}
+canvas{display:block;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
+.over{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(23,34,44,.55);padding:16px}
+.card{background:var(--paper);color:var(--ink);border-radius:14px;padding:22px 26px;text-align:center;min-width:240px;box-shadow:0 8px 24px rgba(0,0,0,.4)}
+.card h2{margin:0 0 4px;font:400 28px/1.1 var(--font-display)}
+.card .big{font:400 56px/1.1 var(--font-display);font-variant-numeric:tabular-nums}
+.card p{margin:2px 0 14px;color:var(--ink-soft);font-size:14px}
+.badge{display:inline-block;background:var(--hi);color:var(--ink);border-radius:999px;padding:2px 10px;font-size:13px;font-weight:700;margin-bottom:6px}
+button{font:400 20px/1 var(--font-display);background:var(--hi);color:var(--ink);border:0;border-radius:10px;padding:12px 22px;cursor:pointer}
+button:hover{filter:brightness(1.05)}
+button:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+.hint{margin:0;color:var(--muted);font-size:13px;line-height:1.6}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main class="wrap">
+  <header>
+    <h1>카드링 던지기</h1>
+    <p class="sub">연필 끝에 링을 걸어 보세요. 연필마다 점수가 달라요.</p>
+  </header>
+  <section class="hud" aria-live="polite">
+    <div class="stat"><span class="lab">점수</span><span id="score" class="num">0</span></div>
+    <div class="stat"><span class="lab">남은 링</span><div id="dots" class="dots" aria-label="남은 링"></div></div>
+    <div class="stat"><span class="lab">최고 점수</span><span id="best" class="num sm">0</span></div>
+  </section>
+  <div class="stage" id="stage">
+    <canvas id="cv" aria-label="카드링 던지기 게임 화면"></canvas>
+    <div class="over" id="over" hidden>
+      <div class="card">
+        <span class="badge" id="newBest" hidden>최고 기록!</span>
+        <h2>끝!</h2>
+        <div class="big" id="finalScore">0</div>
+        <p id="finalNote"></p>
+        <button id="again" type="button">다시 하기</button>
+      </div>
+    </div>
+  </div>
+  <p class="hint">링을 뒤로 당겼다 놓으면 날아가요. 많이 당길수록 세게 던져요. 열 개를 던지면 끝나요.</p>
+</main>
+
+<script>
+/*PHYS-START*/
+const W=640,H=400,DESK=338,CUP_TOP=282,CUP_L=452,CUP_R=548;
+const R=27,TV=8,PW=10,TOL=R-PW/2-2,G=850,K=7.6,MAXPULL=120;
+const LAUNCH={x:130,y:200};
+const PENCILS=[
+  {tx:398,ty:226,bx:462,pts:10,col:'#e5484d'},
+  {tx:448,ty:202,bx:481,pts:20,col:'#f2a900'},
+  {tx:498,ty:178,bx:500,pts:30,col:'#2f7bff'},
+  {tx:548,ty:154,bx:519,pts:50,col:'#18a86b'},
+  {tx:598,ty:130,bx:538,pts:100,col:'#d9479b'}
+].map(p=>{p.L=Math.hypot(p.bx-p.tx,CUP_TOP-p.ty);p.ux=(p.bx-p.tx)/p.L;p.uy=(CUP_TOP-p.ty)/p.L;return p;});
+
+function settle(r,dt){
+  const imp=r.vy;
+  if(imp>120) r.vx*=0.8;
+  if(imp>0) r.vy=-imp*0.3;
+  if(Math.abs(r.vy)<35) r.vy=0;
+  r.vx*=Math.exp(-5*dt);
+  r.touch=true;
+}
+
+/* one physics step; returns null, {cap:i,dx} when a pencil catches the ring, or {miss:true} */
+function stepBody(r,dt){
+  const py=r.y;
+  r.touch=false;
+  r.vy+=G*dt; r.x+=r.vx*dt; r.y+=r.vy*dt; r.spin+=dt*9; r.t+=dt;
+  for(let i=0;i<PENCILS.length;i++){
+    const p=PENCILS[i];
+    if(py<p.ty && r.y>=p.ty && r.vy>0){
+      const dx=r.x-p.tx;
+      if(Math.abs(dx)<=TOL) return {cap:i,dx};
+      if(Math.abs(dx)<R){ r.y=p.ty-1; r.vy=-Math.abs(r.vy)*0.3; r.vx=r.vx*0.5+(dx<0?-60:60); }
+    } else if(r.y>p.ty && r.y<CUP_TOP){
+      const t=(r.y-p.ty)/(CUP_TOP-p.ty), xs=p.tx+(p.bx-p.tx)*t, dx=r.x-xs;
+      if(Math.abs(dx)<R){
+        const s=dx===0?(r.vx>0?-1:1):(dx<0?-1:1);
+        r.x=xs+s*R;
+        if(s*r.vx<0) r.vx=-r.vx*0.35;
+      }
+    }
+  }
+  const L=r.x-R, Rr=r.x+R, B=r.y+TV;
+  if(Rr>CUP_L && L<CUP_R && B>CUP_TOP && r.y-TV<DESK){
+    const penL=Rr-CUP_L, penR=CUP_R-L, penT=B-CUP_TOP, m=Math.min(penL,penR,penT);
+    if(m===penT){ r.y=CUP_TOP-TV; settle(r,dt); }
+    else if(m===penL){ r.x=CUP_L-R; if(r.vx>0) r.vx=-r.vx*0.35; }
+    else { r.x=CUP_R+R; if(r.vx<0) r.vx=-r.vx*0.35; }
+  }
+  if(r.y+TV>=DESK){ r.y=DESK-TV; settle(r,dt); }
+  if(r.touch && Math.abs(r.vx)<8 && Math.abs(r.vy)<60) return {miss:true};
+  if(r.x<-90 || r.x>W+90 || r.y>H+60 || r.t>7) return {miss:true};
+  return null;
+}
+/*PHYS-END*/
+</script>
+
+<script>
+(()=>{
+const cv=document.getElementById('cv'), ctx=cv.getContext('2d'), stage=document.getElementById('stage');
+const scoreEl=document.getElementById('score'), bestEl=document.getElementById('best'), dotsEl=document.getElementById('dots');
+const overEl=document.getElementById('over'), finalEl=document.getElementById('finalScore'), noteEl=document.getElementById('finalNote'), newBestEl=document.getElementById('newBest');
+const TOTAL=10, FONT_D="'Jua','Apple SD Gothic Neo','Malgun Gothic',sans-serif", FONT_B="'Noto Sans KR','Apple SD Gothic Neo','Malgun Gothic',sans-serif";
+const PAPER='#e8f1ee', GRID='#c9ddd7', INK='#18242f', SOFT='#4b5c68';
+
+let score=0,left=TOTAL,best=0,stacks=PENCILS.map(()=>0),phase='ready',firstThrow=true;
+let ring=null,slide=null,aim=null,floats=[],ghosts=[],timer=0,clock=0,pulse=PENCILS.map(()=>0);
+let scale=1,dpr=1;
+try{best=+localStorage.getItem('cardring-best')||0;}catch(e){}
+
+for(let i=0;i<TOTAL;i++){const d=document.createElement('span');d.className='dot';dotsEl.appendChild(d);}
+function hud(){
+  scoreEl.textContent=score; bestEl.textContent=best;
+  [...dotsEl.children].forEach((d,i)=>d.classList.toggle('used',i>=left));
+}
+window.claude?.hot?.snapshot?.(()=>({score,left,stacks,best}));
+
+function resize(){
+  const cw=stage.clientWidth; dpr=Math.min(window.devicePixelRatio||1,2); scale=cw/W;
+  cv.style.width=cw+'px'; cv.style.height=(H*scale)+'px';
+  cv.width=Math.round(cw*dpr); cv.height=Math.round(H*scale*dpr);
+}
+window.addEventListener('resize',resize);
+
+/* ---------- input ---------- */
+function pt(e){const r=cv.getBoundingClientRect();return {x:(e.clientX-r.left)*W/r.width,y:(e.clientY-r.top)*H/r.height};}
+cv.addEventListener('pointerdown',e=>{
+  if(phase!=='ready')return;
+  try{cv.setPointerCapture(e.pointerId);}catch(_){}
+  const p=pt(e); aim={sx:p.x,sy:p.y,dx:0,dy:0,id:e.pointerId}; phase='aim'; cv.style.cursor='grabbing'; e.preventDefault();
+});
+cv.addEventListener('pointermove',e=>{
+  if(phase!=='aim'||e.pointerId!==aim.id)return;
+  const p=pt(e); let dx=p.x-aim.sx, dy=p.y-aim.sy; const m=Math.hypot(dx,dy);
+  if(m>MAXPULL){dx*=MAXPULL/m;dy*=MAXPULL/m;}
+  const maxDy=DESK-14-LAUNCH.y; if(dy>maxDy) dy=maxDy;
+  aim.dx=dx; aim.dy=dy;
+});
+cv.addEventListener('pointerup',e=>{
+  if(phase!=='aim'||e.pointerId!==aim.id)return;
+  cv.style.cursor='grab';
+  if(Math.hypot(aim.dx,aim.dy)<14){phase='ready';aim=null;return;}
+  ring={x:LAUNCH.x+aim.dx,y:LAUNCH.y+aim.dy,vx:-aim.dx*K,vy:-aim.dy*K,spin:0,t:0,touch:false};
+  left--; firstThrow=false; phase='flight'; aim=null; hud();
+});
+cv.addEventListener('pointercancel',()=>{ if(phase==='aim'){phase='ready';aim=null;cv.style.cursor='grab';} });
+document.getElementById('again').addEventListener('click',restart);
+
+/* ---------- game flow ---------- */
+const dRest=(i,k)=>Math.max(16,PENCILS[i].L*0.62-k*9);
+function startSlide(res){ slide={i:res.cap,d:0,sv:70,off:res.dx}; ring=null; phase='slide'; }
+function landRing(){
+  const i=slide.i,p=PENCILS[i];
+  stacks[i]++; score+=p.pts; pulse[i]=1;
+  floats.push({x:p.tx,y:p.ty-48,txt:'+'+p.pts,t:0,life:1.1,col:p.col,big:true});
+  slide=null; phase='between'; timer=0.55; hud();
+}
+function missRing(){
+  ghosts.push({x:ring.x,y:ring.y,t:0,spin:ring.spin});
+  floats.push({x:Math.min(Math.max(ring.x,50),W-50),y:Math.min(ring.y,DESK-34)-18,txt:'아쉬워!',t:0,life:0.9,col:SOFT,big:false});
+  ring=null; phase='between'; timer=0.5;
+}
+function endGame(){
+  phase='over';
+  const isNew=score>best && score>0;
+  if(isNew){best=score;try{localStorage.setItem('cardring-best',String(best));}catch(e){}}
+  hud();
+  finalEl.textContent=score;
+  noteEl.textContent=score>=300?'연필꽂이 달인이에요.':score>=150?'손이 풀렸어요. 한 판 더 해 볼까요?':'다음엔 더 높은 연필을 노려 봐요.';
+  newBestEl.hidden=!isNew;
+  overEl.hidden=false;
+}
+function restart(){
+  score=0;left=TOTAL;stacks=PENCILS.map(()=>0);floats=[];ghosts=[];ring=null;slide=null;aim=null;
+  overEl.hidden=true;phase='ready';hud();
+}
+
+function update(dt){
+  for(let i=0;i<pulse.length;i++) pulse[i]=Math.max(0,pulse[i]-dt*2.2);
+  floats=floats.filter(f=>(f.t+=dt)<f.life);
+  ghosts=ghosts.filter(g=>(g.t+=dt)<1.4);
+  if(phase==='flight'){
+    const n=Math.max(1,Math.ceil(dt*120)), h=dt/n;
+    for(let k=0;k<n&&phase==='flight';k++){
+      const res=stepBody(ring,h);
+      if(res){ if(res.cap!==undefined) startSlide(res); else missRing(); }
+    }
+  } else if(phase==='slide'){
+    slide.sv+=700*dt; slide.d+=slide.sv*dt; slide.off*=Math.exp(-14*dt);
+    const target=dRest(slide.i,stacks[slide.i]);
+    if(slide.d>=target){ slide.d=target; landRing(); }
+  } else if(phase==='between'){
+    timer-=dt;
+    if(timer<=0){ if(left<=0) endGame(); else phase='ready'; }
+  }
+}
+
+/* ---------- drawing ---------- */
+function drawBG(){
+  ctx.fillStyle=PAPER; ctx.fillRect(0,0,W,DESK);
+  ctx.strokeStyle=GRID; ctx.lineWidth=1; ctx.beginPath();
+  for(let x=0;x<=W;x+=20){ctx.moveTo(x+.5,0);ctx.lineTo(x+.5,DESK);}
+  for(let y=18;y<=DESK;y+=20){ctx.moveTo(0,y+.5);ctx.lineTo(W,y+.5);}
+  ctx.stroke();
+  const g=ctx.createLinearGradient(0,DESK,0,H); g.addColorStop(0,'#c58f58'); g.addColorStop(1,'#a67341');
+  ctx.fillStyle=g; ctx.fillRect(0,DESK,W,H-DESK);
+  ctx.fillStyle='#dcae7b'; ctx.fillRect(0,DESK,W,3);
+  ctx.strokeStyle='rgba(90,55,25,.18)'; ctx.lineWidth=1; ctx.beginPath();
+  for(let i=0;i<9;i++){const y=DESK+10+i*6.5;ctx.moveTo(0,y);ctx.bezierCurveTo(160,y-3+(i%3),420,y+3-(i%2),W,y-1);}
+  ctx.stroke();
+  /* ruler: 1 cm = 40 px */
+  const rx=24,ry=DESK+16,rw=600,rh=30;
+  ctx.fillStyle='rgba(255,255,255,.62)'; ctx.fillRect(rx,ry,rw,rh);
+  ctx.strokeStyle='rgba(24,36,47,.6)'; ctx.lineWidth=1; ctx.beginPath();
+  for(let mm=0;mm<=150;mm++){
+    const x=rx+mm*4+.5, len=mm%10===0?14:mm%5===0?9:5;
+    ctx.moveTo(x,ry);ctx.lineTo(x,ry+len);
+  }
+  ctx.stroke();
+  ctx.fillStyle='rgba(24,36,47,.75)'; ctx.font='10px '+FONT_B; ctx.textAlign='center'; ctx.textBaseline='alphabetic';
+  for(let cm=1;cm<15;cm++) ctx.fillText(cm,rx+cm*40,ry+27);
+}
+function drawCupBack(){
+  ctx.fillStyle='rgba(0,0,0,.18)'; ctx.beginPath(); ctx.ellipse(500,DESK+5,62,7,0,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle='#1d2832'; ctx.beginPath(); ctx.ellipse(500,CUP_TOP,48,9,0,0,Math.PI*2); ctx.fill();
+}
+function drawCupFront(){
+  ctx.beginPath(); ctx.ellipse(500,CUP_TOP,48,9,0,Math.PI,0,true);
+  ctx.lineTo(CUP_R,DESK); ctx.lineTo(CUP_L,DESK); ctx.closePath();
+  const g=ctx.createLinearGradient(CUP_L,0,CUP_R,0); g.addColorStop(0,'#2b3945'); g.addColorStop(.35,'#4a5c6c'); g.addColorStop(1,'#2a3743');
+  ctx.fillStyle=g; ctx.fill();
+  ctx.save(); ctx.clip();
+  ctx.strokeStyle='rgba(255,255,255,.1)'; ctx.lineWidth=1; ctx.beginPath();
+  for(let x=CUP_L+6;x<CUP_R;x+=8){ctx.moveTo(x+.5,CUP_TOP);ctx.lineTo(x+.5,DESK);}
+  for(let y=CUP_TOP+14;y<DESK;y+=12){ctx.moveTo(CUP_L,y+.5);ctx.lineTo(CUP_R,y+.5);}
+  ctx.stroke(); ctx.restore();
+  ctx.strokeStyle='#6c8195'; ctx.lineWidth=2.5; ctx.beginPath(); ctx.ellipse(500,CUP_TOP,48,9,0,Math.PI,0,true); ctx.stroke();
+}
+function drawPencil(p){
+  const ang=Math.atan2(CUP_TOP-p.ty,p.bx-p.tx), len=p.L+26;
+  ctx.save(); ctx.translate(p.tx,p.ty); ctx.rotate(ang);
+  ctx.fillStyle='#f0cf9e'; ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(20,-PW/2); ctx.lineTo(20,PW/2); ctx.closePath(); ctx.fill();
+  ctx.fillStyle='#2a2f35'; ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(7,-PW*0.17); ctx.lineTo(7,PW*0.17); ctx.closePath(); ctx.fill();
+  ctx.fillStyle=p.col; ctx.fillRect(20,-PW/2,len-20,PW);
+  ctx.fillStyle='rgba(255,255,255,.28)'; ctx.fillRect(20,-PW/2,len-20,3);
+  ctx.fillStyle='rgba(0,0,0,.2)'; ctx.fillRect(20,PW/2-2.5,len-20,2.5);
+  ctx.restore();
+}
+function drawTag(p,i){
+  const s=1+pulse[i]*0.35, x=p.tx, y=p.ty-30;
+  ctx.save(); ctx.translate(x,y); ctx.scale(s,s);
+  ctx.fillStyle=p.col; ctx.strokeStyle=INK; ctx.lineWidth=2;
+  ctx.beginPath(); ctx.arc(0,0,15,0,Math.PI*2); ctx.fill(); ctx.stroke();
+  ctx.fillStyle='#fff'; ctx.font='16px '+FONT_D; ctx.textAlign='center'; ctx.textBaseline='middle';
+  ctx.fillText(p.pts,0,1);
+  ctx.restore();
+}
+function drawRing(x,y,part,ry,tilt){
+  ry=ry||7; tilt=tilt||0;
+  const a0=part==='back'?Math.PI:0, a1=part==='back'?Math.PI*2:part==='front'?Math.PI:Math.PI*2;
+  ctx.lineCap='butt';
+  ctx.beginPath(); ctx.ellipse(x,y,R,ry,tilt,a0,a1); ctx.lineWidth=6.5; ctx.strokeStyle='#4f5e6b'; ctx.stroke();
+  ctx.beginPath(); ctx.ellipse(x,y,R,ry,tilt,a0,a1); ctx.lineWidth=3.6; ctx.strokeStyle='#dfe7ee'; ctx.stroke();
+}
+const stackPos=(i,k)=>{const p=PENCILS[i],d=dRest(i,k);return {x:p.tx+p.ux*d,y:p.ty+p.uy*d};};
+const slidePos=s=>{const p=PENCILS[s.i];return {x:p.tx+p.ux*s.d+s.off,y:p.ty+p.uy*s.d};};
+function eachCaught(fn){
+  for(let i=0;i<PENCILS.length;i++) for(let k=0;k<stacks[i];k++){const q=stackPos(i,k);fn(q.x,q.y);}
+  if(slide){const q=slidePos(slide);fn(q.x,q.y);}
+}
+function aimState(){
+  const dx=aim?aim.dx:0, dy=aim?aim.dy:0;
+  return {x:LAUNCH.x+dx,y:LAUNCH.y+dy,vx:-dx*K,vy:-dy*K};
+}
+function draw(){
+  ctx.setTransform(scale*dpr,0,0,scale*dpr,0,0);
+  drawBG();
+  drawCupBack();
+  eachCaught((x,y)=>drawRing(x,y,'back'));
+  PENCILS.forEach(drawPencil);
+  eachCaught((x,y)=>drawRing(x,y,'front'));
+  drawCupFront();
+  PENCILS.forEach(drawTag);
+
+  ghosts.forEach(g=>{
+    ctx.globalAlpha=Math.max(0,1-g.t/1.4);
+    drawRing(g.x,g.y,'all',4);
+    ctx.globalAlpha=1;
+  });
+
+  if(phase==='ready'||phase==='aim'){
+    const a=aimState(), by=phase==='ready'?Math.sin(clock*2.4)*3:0;
+    if(phase==='aim'){
+      ctx.setLineDash([3,5]); ctx.strokeStyle=SOFT; ctx.lineWidth=1.5;
+      ctx.beginPath(); ctx.moveTo(LAUNCH.x,LAUNCH.y); ctx.lineTo(a.x,a.y); ctx.stroke(); ctx.setLineDash([]);
+      for(let k=1;k<=8;k++){
+        const t=k*0.07, px=a.x+a.vx*t, py=a.y+a.vy*t+0.5*G*t*t;
+        ctx.fillStyle='rgba(24,36,47,'+(0.75-k*0.07)+')';
+        ctx.beginPath(); ctx.arc(px,py,3.4-k*0.22,0,Math.PI*2); ctx.fill();
+      }
+    }
+    ctx.fillStyle=SOFT; ctx.beginPath(); ctx.arc(LAUNCH.x,LAUNCH.y,3,0,Math.PI*2); ctx.fill();
+    drawRing(a.x,a.y+by,'all',7,0);
+    if(firstThrow&&phase==='ready'){
+      ctx.fillStyle=SOFT; ctx.font='15px '+FONT_D; ctx.textAlign='center'; ctx.textBaseline='alphabetic';
+      ctx.fillText('뒤로 당겼다 놓기',LAUNCH.x,LAUNCH.y+50);
+    }
+  } else if(phase==='flight'&&ring){
+    const ry=3.5+5*Math.abs(Math.sin(ring.spin));
+    const h=Math.max(0,(DESK-ring.y)/DESK);
+    ctx.fillStyle='rgba(0,0,0,'+(0.16*(1-h*0.6))+')';
+    ctx.beginPath(); ctx.ellipse(ring.x,DESK+7,R*(1-h*0.4),4,0,0,Math.PI*2); ctx.fill();
+    drawRing(ring.x,ring.y,'all',ry,Math.sin(ring.spin*0.5)*0.12);
+  }
+
+  floats.forEach(f=>{
+    const k=f.t/f.life; ctx.globalAlpha=1-k*k;
+    ctx.font=(f.big?'30px ':'16px ')+FONT_D; ctx.textAlign='center'; ctx.textBaseline='alphabetic';
+    ctx.lineWidth=5; ctx.strokeStyle=PAPER; ctx.lineJoin='round';
+    const y=f.y-k*26; ctx.strokeText(f.txt,f.x,y); ctx.fillStyle=f.col; ctx.fillText(f.txt,f.x,y);
+    ctx.globalAlpha=1;
+  });
+}
+
+let last=0;
+function frame(ts){
+  const dt=Math.min(Math.max((ts-last)/1000,0),0.05)||0; last=ts; clock+=dt;
+  update(dt); draw(); requestAnimationFrame(frame);
+}
+
+function start(d){
+  if(d&&typeof d.left==='number'&&Array.isArray(d.stacks)&&d.stacks.length===PENCILS.length){
+    score=d.score|0; left=d.left; stacks=d.stacks.map(n=>n|0);
+    if(typeof d.best==='number') best=Math.max(best,d.best);
+  }
+  resize(); hud();
+  if(left<=0) endGame();
+  (document.fonts&&document.fonts.load?Promise.all([document.fonts.load('16px Jua'),document.fonts.load('10px "Noto Sans KR"')]).catch(()=>{}):Promise.resolve()).then(()=>{});
+  requestAnimationFrame(frame);
+}
+window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
+})();
+</script>
+</body>
+</html>
